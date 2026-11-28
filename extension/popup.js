@@ -1,12 +1,64 @@
 const DEFAULTS = {
-  readOn: true, replyOn: true, blockOn: true, replyLang: 'follow', keepAuthors: [], blockedCount: 0,
+  readOn: true, readZhEn: true, readEnZh: true, replyOn: true, blockOn: true, replyLang: 'follow', keepAuthors: [], blockedCount: 0,
   provider: 'claude', readModel: 'claude-opus-5-5:fast', replyModel: 'claude-opus-5-5:fast', apiKey: '',
   openaiKey: '', openaiModel: 'gpt-6.2-sol', geminiKey: '', geminiModel: 'gemini-3.8-flash',
   deepseekKey: '', deepseekModel: 'deepseek-flash', customKey: '', customModel: '', customBase: '',
+  customProviders: [], serviceOrder: null,
 };
+const BUILTINS = ['claude', 'openai', 'gemini', 'deepseek'];
 const $ = (id) => document.getElementById(id);
 const set = (o) => chrome.storage.local.set(o);
 const NAMES = { claude: 'Claude', openai: 'GPT', gemini: 'Gemini', deepseek: 'DeepSeek', custom: '自定义' };
+let cur = { ...DEFAULTS }; // 当前设置快照，渲染顺序/供应商列表时用
+
+// ---- 与 background 相同的迁移/排序口径（popup 不能直接 import 后台模块，这里保持一致） ----
+function migrateCustoms(s) {
+  const list = Array.isArray(s.customProviders) ? s.customProviders.filter((c) => c && c.id) : [];
+  if (list.length) return list;
+  if (s.customBase || s.customModel || s.customKey) return [{ id: 'c1', name: '自定义 1', base: s.customBase || '', model: s.customModel || '', key: s.customKey || '' }];
+  return [];
+}
+function buildOrder(s, customs) {
+  const all = [...BUILTINS, ...customs.map((c) => 'custom:' + c.id)];
+  let saved = Array.isArray(s.serviceOrder) ? s.serviceOrder.filter((id) => all.includes(id)) : null;
+  if (!saved) {
+    const first = BUILTINS.includes(s.provider) ? s.provider : (s.provider === 'custom' && customs.length ? 'custom:' + customs[0].id : null);
+    saved = first ? [first] : [];
+  }
+  return [...saved, ...all.filter((id) => !saved.includes(id))];
+}
+function serviceName(id, customs) {
+  if (id.startsWith('custom:')) {
+    const c = customs.find((x) => 'custom:' + x.id === id);
+    return c ? (c.name || c.model || '自定义') : '自定义';
+  }
+  return NAMES[id] || id;
+}
+function serviceReady(id, s, customs) {
+  if (id === 'claude') return !!s.apiKey;
+  if (id.startsWith('custom:')) {
+    const c = customs.find((x) => 'custom:' + x.id === id);
+    return !!(c && c.base && c.model);
+  }
+  return !!s[id + 'Key'];
+}
+function serviceSub(id, s, customs) {
+  if (id.startsWith('custom:')) {
+    const c = customs.find((x) => 'custom:' + x.id === id);
+    return c ? (c.model || '还没填模型') : '';
+  }
+  if (id === 'claude') return s.readModel;
+  return s[id + 'Model'] || '';
+}
+
+// 保存供应商列表时，顺带把第一条同步回旧版单字段（旧版本回退时不丢配置）
+function saveCustoms(customs, order) {
+  const first = customs[0] || { base: '', model: '', key: '' };
+  const o = { customProviders: customs, customBase: first.base || '', customModel: first.model || '', customKey: first.key || '' };
+  if (order) o.serviceOrder = order;
+  cur = { ...cur, ...o };
+  set(o);
+}
 
 function status(text, kind) {
   const el = $('status');
@@ -60,6 +112,113 @@ $('provider').addEventListener('click', (e) => {
   showProvider(b.dataset.v); set({ provider: b.dataset.v });
 });
 
+// ---------- 翻译服务顺序 ----------
+function showChain() {
+  const customs = migrateCustoms(cur);
+  const order = buildOrder(cur, customs);
+  const box = $('chain');
+  box.textContent = '';
+  order.forEach((id, i) => {
+    const row = document.createElement('div');
+    row.className = 'chain-row';
+    const nm = document.createElement('span');
+    nm.className = 'nm';
+    nm.textContent = `${i + 1}. ${serviceName(id, customs)}`;
+    const sub = document.createElement('small');
+    sub.textContent = serviceSub(id, cur, customs);
+    nm.append(sub);
+    const st = document.createElement('span');
+    const ready = serviceReady(id, cur, customs);
+    st.className = 'st' + (ready ? ' ok' : '');
+    st.textContent = ready ? '已配好' : '未配，跳过';
+    const up = document.createElement('button');
+    up.className = 'mv'; up.textContent = '↑'; up.disabled = i === 0; up.title = '上移';
+    up.addEventListener('click', () => move(id, -1));
+    const dn = document.createElement('button');
+    dn.className = 'mv'; dn.textContent = '↓'; dn.disabled = i === order.length - 1; dn.title = '下移';
+    dn.addEventListener('click', () => move(id, 1));
+    const cfg = document.createElement('button');
+    cfg.className = 'mv'; cfg.textContent = '✎'; cfg.title = '改这个服务的配置'; cfg.style.width = 'auto'; cfg.style.padding = '0 7px';
+    cfg.addEventListener('click', () => showProvider(id.startsWith('custom:') ? 'custom' : id));
+    row.append(nm, st, up, dn, cfg);
+    box.append(row);
+  });
+}
+function move(id, d) {
+  const customs = migrateCustoms(cur);
+  const order = buildOrder(cur, customs);
+  const i = order.indexOf(id);
+  const j = i + d;
+  if (i < 0 || j < 0 || j >= order.length) return;
+  [order[i], order[j]] = [order[j], order[i]];
+  cur = { ...cur, serviceOrder: order };
+  set({ serviceOrder: order });
+  showChain();
+}
+
+// ---------- 自定义供应商列表 ----------
+function fld(label, value, field, cid, opts = {}) {
+  const w = document.createElement('div');
+  w.className = 'fld';
+  const l = document.createElement('label');
+  l.textContent = label;
+  const inp = document.createElement('input');
+  inp.value = value || '';
+  if (opts.type) inp.type = opts.type;
+  if (opts.placeholder) inp.placeholder = opts.placeholder;
+  if (opts.list) inp.setAttribute('list', opts.list);
+  inp.autocomplete = 'off';
+  inp.addEventListener('change', () => {
+    const customs = migrateCustoms(cur).map((c) => (c.id === cid ? { ...c, [field]: inp.value.trim() } : c));
+    saveCustoms(customs);
+    showChain();
+  });
+  w.append(l, inp);
+  return w;
+}
+function showCustoms() {
+  const customs = migrateCustoms(cur);
+  const box = $('customList');
+  box.textContent = '';
+  if (!customs.length) {
+    const e = document.createElement('div');
+    e.className = 'hint';
+    e.style.padding = '8px 0';
+    e.textContent = '还没有自定义供应商，点下面按钮添加。';
+    box.append(e);
+  }
+  for (const c of customs) {
+    const w = document.createElement('div');
+    w.className = 'cust';
+    const hd = document.createElement('div');
+    hd.className = 'hd';
+    const b = document.createElement('b');
+    b.textContent = c.name || '自定义供应商';
+    const del = document.createElement('button');
+    del.className = 'del'; del.textContent = '删除'; del.type = 'button';
+    del.addEventListener('click', () => {
+      const left = migrateCustoms(cur).filter((x) => x.id !== c.id);
+      const order = buildOrder(cur, left).filter((id) => id !== 'custom:' + c.id);
+      saveCustoms(left, order);
+      showCustoms(); showChain();
+    });
+    hd.append(b, del);
+    w.append(hd,
+      fld('名称', c.name, 'name', c.id, { placeholder: '比如 硅基流动' }),
+      fld('接口地址', c.base, 'base', c.id, { placeholder: 'https://…/v1', list: 'b-custom' }),
+      fld('模型', c.model, 'model', c.id, { placeholder: '比如 qwen-plus' }),
+      fld('API key', c.key, 'key', c.id, { type: 'password', placeholder: 'sk-…（本地接口可空）' }));
+    box.append(w);
+  }
+}
+$('addCustom').addEventListener('click', () => {
+  const customs = migrateCustoms(cur);
+  const c = { id: 'c' + Date.now().toString(36), name: `自定义 ${customs.length + 1}`, base: '', model: '', key: '' };
+  const next = [...customs, c];
+  saveCustoms(next, [...buildOrder(cur, next)]);
+  showCustoms(); showChain();
+});
+
 // ---------- 「不翻译」名单 ----------
 function showAuthors(list) {
   const box = $('authors');
@@ -87,7 +246,11 @@ $('addAuthor').addEventListener('keydown', (e) => {
 
 // ---------- 读入设置 ----------
 chrome.storage.local.get(DEFAULTS, (s) => {
-  for (const id of ['readOn', 'replyOn', 'blockOn']) $(id).checked = s[id];
+  cur = { ...DEFAULTS, ...s };
+  // 旧版单自定义配置首次打开设置时落盘迁移，后台也会做同样的迁移
+  const customs = migrateCustoms(s);
+  if (customs.length && !(Array.isArray(s.customProviders) && s.customProviders.length)) saveCustoms(customs, buildOrder(cur, customs));
+  for (const id of ['readOn', 'readZhEn', 'readEnZh', 'replyOn', 'blockOn']) $(id).checked = s[id] !== false;
   showTop(s);
   showReplyLang(s.replyLang);
   showAuthors(s.keepAuthors);
@@ -96,39 +259,44 @@ chrome.storage.local.get(DEFAULTS, (s) => {
   $('replyModel').value = s.replyModel;
   $('apiKey').value = s.apiKey;
   document.querySelectorAll('[data-key]').forEach((el) => { el.value = s[el.dataset.key] || ''; });
+  showCustoms();
+  showChain();
   let tab = 'main';
   try { tab = localStorage.getItem('xbtTab') || 'main'; } catch {}
   showTab(tab);
 });
 
-for (const id of ['readOn', 'replyOn', 'blockOn']) $(id).addEventListener('change', () => set({ [id]: $(id).checked }));
-for (const id of ['readModel', 'replyModel']) $(id).addEventListener('change', () => set({ [id]: $(id).value }));
-$('apiKey').addEventListener('change', () => set({ apiKey: $('apiKey').value.trim() }));
-document.querySelectorAll('[data-key]').forEach((el) => el.addEventListener('change', () => set({ [el.dataset.key]: el.value.trim() })));
+for (const id of ['readOn', 'readZhEn', 'readEnZh', 'replyOn', 'blockOn']) $(id).addEventListener('change', () => { cur = { ...cur, [id]: $(id).checked }; set({ [id]: $(id).checked }); showChain(); });
+for (const id of ['readModel', 'replyModel']) $(id).addEventListener('change', () => { cur = { ...cur, [id]: $(id).value }; set({ [id]: $(id).value }); showChain(); });
+$('apiKey').addEventListener('change', () => { cur = { ...cur, apiKey: $('apiKey').value.trim() }; set({ apiKey: $('apiKey').value.trim() }); showChain(); });
+document.querySelectorAll('[data-key]').forEach((el) => el.addEventListener('change', () => { cur = { ...cur, [el.dataset.key]: el.value.trim() }; set({ [el.dataset.key]: el.value.trim() }); showChain(); }));
 
-chrome.storage.onChanged.addListener(() => chrome.storage.local.get(DEFAULTS, (s) => { showTop(s); showAuthors(s.keepAuthors); }));
+chrome.storage.onChanged.addListener(() => chrome.storage.local.get(DEFAULTS, (s) => { cur = { ...DEFAULTS, ...s }; showTop(s); showAuthors(s.keepAuthors); }));
 
 // ---------- 测试连接 ----------
-// 自定义接口不在预先声明的域名里，要在点按钮时（用户手势）申请这个域名的访问权限
+// 自定义接口不在预先声明的域名里，要在点按钮时（用户手势）申请这些域名的访问权限
 async function grantCustom() {
-  if (!$('tab-model').querySelector('[data-p="custom"]:not([hidden])')) return true;
-  let origin;
-  try { origin = new URL(document.querySelector('[data-key="customBase"]').value.trim()).origin + '/*'; } catch { status('接口地址格式不对', 'err'); return false; }
-  if (await chrome.permissions.contains({ origins: [origin] })) return true;
-  // 不等用户点弹窗：很多兼容接口本身允许跨域，没授权也能连；连不上时测试结果会说明
-  chrome.permissions.request({ origins: [origin] }).catch(() => {});
+  const customs = migrateCustoms(cur);
+  for (const c of customs) {
+    if (!c.base) continue;
+    let origin;
+    try { origin = new URL(c.base).origin + '/*'; } catch { status(`「${c.name || c.model}」接口地址格式不对`, 'err'); return false; }
+    if (await chrome.permissions.contains({ origins: [origin] })) continue;
+    chrome.permissions.request({ origins: [origin] }).catch(() => {});
+  }
   return true;
 }
 
 $('test').addEventListener('click', async () => {
-  // 先把还没失焦的输入存进去
+  // 先把还没失焦的输入存进去（自定义供应商的字段在 change 时已存，这里只处理内置字段）
   const pending = {};
   document.querySelectorAll('[data-key]').forEach((el) => { pending[el.dataset.key] = el.value.trim(); });
   pending.apiKey = $('apiKey').value.trim();
+  cur = { ...cur, ...pending };
   await set(pending);
   if (!(await grantCustom())) return;
   $('test').disabled = true;
-  status('测试中…');
+  status('测试中（测顺序里的第一个可用服务）…');
   const r = await chrome.runtime.sendMessage({ type: 'ping' }).catch((e) => ({ error: String(e.message || e) }));
   $('test').disabled = false;
   if (r && r.ok) status(`${r.engine} · ${(r.ms / 1000).toFixed(1)} 秒 · 「${r.sample}」`, 'ok');
