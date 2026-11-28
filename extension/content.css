@@ -3,7 +3,7 @@
 html.xbt-noblock .xbt-blocked { display: revert !important; }
 html.xbt-off .xbt-blocked { display: revert !important; }
 .xbt-pending { opacity: .42; transition: opacity .2s; }
-.xbt-out { white-space: pre-wrap; }
+.xbt-out { white-space: pre-wrap; color: inherit; } /* 实际颜色由 content.js 按原文计算颜色显式写入 */
 .xbt-out.xbt-only-chip { display: block; margin-top: 2px; }
 html.xbt-off [data-xbt="tr"] { display: none !important; }
 html.xbt-off .xbt-hide { display: revert !important; }

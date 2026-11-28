@@ -137,6 +137,20 @@
     return c;
   }
 
+  // 深色模式下译文与背景融合的原因：X 的正文颜色挂在正文内部的 span 上（React Native Web 生成的类），
+  // 容器 div 本身继承到的颜色在深色模式下仍是深色。译文是拍平后的纯文本节点、没有那些 span，
+  // 只复制容器 className 不够，必须把原文文本的实际计算颜色显式写到译文节点上。
+  function sourceColor(el) {
+    let node = el;
+    const inner = [...el.querySelectorAll('span')].find((s) => s.textContent.trim());
+    if (inner) node = inner;
+    try { return getComputedStyle(node).color || ''; } catch { return ''; }
+  }
+  function paintOut(el, out) {
+    const c = sourceColor(el);
+    if (c) out.style.color = c;
+  }
+
   function outFor(el) {
     let out = el.__xbtOut;
     if (out && out.isConnected) return out;
@@ -168,6 +182,7 @@
     const out = outFor(el);
     out.className = el.className;
     out.classList.remove('xbt-hide', 'xbt-pending'); // 流式译文会多次 render，此时原文已带隐藏类，不能抄过来
+    paintOut(el, out);
     out.setAttribute('dir', 'auto');
     out.setAttribute('lang', job.to === 'en' ? 'en' : 'zh-CN');
     out.classList.add('xbt-out');
@@ -409,8 +424,11 @@
     document.querySelectorAll('button[data-testid="tweet-text-show-more-link"]').forEach((b) => {
       if (S.readOn && !seen.has(b)) { seen.add(b); io.observe(b); }
     });
-    // 清掉宿主已经消失的译文节点
-    document.querySelectorAll('[data-xbt="tr"]').forEach((o) => { if (!o.__xbtFor || !o.__xbtFor.isConnected) o.remove(); });
+    // 清掉宿主已经消失的译文节点；存活的顺带按原文当前颜色刷新一遍（切换深/浅主题后译文颜色跟上）
+    document.querySelectorAll('[data-xbt="tr"]').forEach((o) => {
+      if (!o.__xbtFor || !o.__xbtFor.isConnected) o.remove();
+      else paintOut(o.__xbtFor, o);
+    });
   }
 
   const dirty = new Set();
