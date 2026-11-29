@@ -131,6 +131,20 @@
     return c;
   }
 
+  function syncTextColor(el, out) {
+    // X 有时把字色设在正文内层的 span 上。取普通正文，不取链接或装饰图标的颜色。
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    let source = el;
+    for (let node; (node = walker.nextNode());) {
+      if (node.textContent.trim() && !node.parentElement.closest('a, [aria-hidden="true"], [data-xbt]')) {
+        source = node.parentElement;
+        break;
+      }
+    }
+    const style = getComputedStyle(source);
+    out.style.setProperty('--xbt-original-ink', style.webkitTextFillColor || style.color);
+  }
+
   function outFor(el) {
     let out = el.__xbtOut;
     if (out && out.isConnected) return out;
@@ -143,7 +157,21 @@
     }
     out.__xbtFor = el;
     el.__xbtOut = out;
+    syncTextColor(el, out);
     return out;
+  }
+
+  function refreshTextColors() {
+    for (const out of document.querySelectorAll('.xbt-out')) {
+      if (out.__xbtFor?.isConnected) syncTextColor(out.__xbtFor, out);
+    }
+  }
+
+  function appendTranslation(out, text) {
+    const span = document.createElement('span');
+    span.className = 'xbt-prose';
+    span.textContent = text;
+    out.append(span);
   }
 
   function chip(label, title, onClick) {
@@ -180,8 +208,8 @@
         const i = +m[1];
         const useLink = job.links[i] && (!job.ents || job.links.length === job.ents.length);
         if (useLink && !used.has(i)) { used.add(i); out.append(cloneLink(job.links[i])); }
-        else if (job.ents && job.ents[i]) out.append(document.createTextNode(job.ents[i]));
-      } else if (part) out.append(document.createTextNode(part));
+        else if (job.ents && job.ents[i]) appendTranslation(out, job.ents[i]);
+      } else if (part) appendTranslation(out, part);
     }
     if (!job.ents || job.links.length === job.ents.length) job.links.forEach((a, i) => { if (!used.has(i)) out.append(' ', cloneLink(a)); });
     out.append(chip('⇄', '看原文', () => { el.__xbtShowOrig = true; render(el); }));
@@ -609,13 +637,20 @@
     if (S.readOn) document.querySelectorAll(SEL).forEach((el) => { if (el.__xbtVisible) { el.__xbtSrc = null; process(el); } });
   }
 
-  chrome.storage.local.get({ readOn: true, replyOn: true, blockOn: true, keepOrig: false, replyLang: 'follow', keepAuthors: [] }, (v) => {
+  chrome.storage.local.get({ readOn: true, replyOn: true, blockOn: true, keepOrig: false, replyLang: 'follow', keepAuthors: [], translationColor: 'auto' }, (v) => {
     Object.assign(S, v, { keepAuthors: new Set(v.keepAuthors.map((a) => a.toLowerCase())) });
+    document.documentElement.dataset.xbtInk = v.translationColor;
+    const themeObserver = new MutationObserver(refreshTextColors);
+    const themeAttrs = { attributes: true, attributeFilter: ['class', 'style', 'data-theme', 'data-color-mode'] };
+    themeObserver.observe(document.documentElement, themeAttrs);
+    themeObserver.observe(document.body, themeAttrs);
+    matchMedia('(prefers-color-scheme: dark)').addEventListener('change', refreshTextColors);
     applyReadMode();
     scan();
     mo.observe(document.body, { childList: true, subtree: true, characterData: true });
   });
   chrome.storage.onChanged.addListener((ch) => {
+    if (ch.translationColor) document.documentElement.dataset.xbtInk = ch.translationColor.newValue || 'auto';
     for (const k of ['readOn', 'replyOn', 'blockOn', 'keepOrig', 'replyLang']) if (ch[k]) S[k] = ch[k].newValue;
     if (ch.keepAuthors) S.keepAuthors = new Set((ch.keepAuthors.newValue || []).map((a) => a.toLowerCase()));
     if (ch.readOn || ch.blockOn || ch.keepAuthors) applyReadMode();

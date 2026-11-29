@@ -1,5 +1,5 @@
 const DEFAULTS = {
-  readOn: true, replyOn: true, blockOn: true, replyLang: 'follow', keepAuthors: [], blockedCount: 0,
+  readOn: true, replyOn: true, blockOn: true, replyLang: 'follow', keepAuthors: [], blockedCount: 0, translationColor: 'auto',
   provider: 'claude', readModel: 'claude-opus-5-5:fast', replyModel: 'claude-opus-5-5:fast', apiKey: '',
   openaiKey: '', openaiModel: 'gpt-6.2-sol', geminiKey: '', geminiModel: 'gemini-3.8-flash',
   deepseekKey: '', deepseekModel: 'deepseek-flash', customKey: '', customModel: '', customBase: '',
@@ -90,6 +90,7 @@ chrome.storage.local.get(DEFAULTS, (s) => {
   for (const id of ['readOn', 'replyOn', 'blockOn']) $(id).checked = s[id];
   showTop(s);
   showReplyLang(s.replyLang);
+  $('translationColor').value = s.translationColor;
   showAuthors(s.keepAuthors);
   showProvider(s.provider);
   $('readModel').value = s.readModel;
@@ -102,7 +103,7 @@ chrome.storage.local.get(DEFAULTS, (s) => {
 });
 
 for (const id of ['readOn', 'replyOn', 'blockOn']) $(id).addEventListener('change', () => set({ [id]: $(id).checked }));
-for (const id of ['readModel', 'replyModel']) $(id).addEventListener('change', () => set({ [id]: $(id).value }));
+for (const id of ['readModel', 'replyModel', 'translationColor']) $(id).addEventListener('change', () => set({ [id]: $(id).value }));
 $('apiKey').addEventListener('change', () => set({ apiKey: $('apiKey').value.trim() }));
 document.querySelectorAll('[data-key]').forEach((el) => el.addEventListener('change', () => set({ [el.dataset.key]: el.value.trim() })));
 

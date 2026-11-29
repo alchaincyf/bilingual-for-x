@@ -4,6 +4,12 @@ html.xbt-noblock .xbt-blocked { display: revert !important; }
 html.xbt-off .xbt-blocked { display: revert !important; }
 .xbt-pending { opacity: .42; transition: opacity .2s; }
 .xbt-out { white-space: pre-wrap; }
+:root[data-xbt-ink="light"] { --xbt-ink: #e7e9ea; }
+:root[data-xbt-ink="dark"] { --xbt-ink: #0f1419; }
+.xbt-out > .xbt-prose {
+  color: var(--xbt-ink, var(--xbt-original-ink)) !important;
+  -webkit-text-fill-color: currentColor !important;
+}
 .xbt-out.xbt-only-chip { display: block; margin-top: 2px; }
 html.xbt-off [data-xbt="tr"] { display: none !important; }
 html.xbt-off .xbt-hide { display: revert !important; }
