@@ -69,16 +69,43 @@
   }
 
   // ---------------- 作者与「不翻译」名单 ----------------
-  // 从正文往上找最近的作者栏：引用卡片里的正文会先碰到被引用者自己的作者栏
+  // 两路认作者，任一路说「在名单里」就不翻：
+  // 1. 页面：从正文所在的帖子容器（帖子/通知 article、引用卡片 div[role=link]）往外，逐层找「属于这一层」的作者栏。
+  //    嵌在里面的引用帖、长文里嵌的帖子各有自己的容器，不会被认成外层的作者；长文阅读区是一层没有作者栏的 article，会接着往外找到发长文的人。
+  // 2. 接口：bridge 把 X 接口里每条帖子的「正文骨架 → 作者」交过来。通知页「赞了你的帖子」这类卡片页面上没有作者栏，靠这一路。
+  // 2026-12-05 在真实页面对照：旧做法（往上找第一个作者栏、碰到 article 就停）通知页 8/13 认错、长文 81/86 认错（认成文中嵌入帖的作者）。
+  const POST = 'article, div[role="link"]';
+  function handleIn(u) {
+    for (const a of u.querySelectorAll('a[href^="/"]')) { const m = a.getAttribute('href').match(/^\/([A-Za-z0-9_]{1,15})$/); if (m) return m[1].toLowerCase(); }
+    for (const s of u.querySelectorAll('span')) { const m = s.textContent.trim().match(/^@([A-Za-z0-9_]{1,15})$/); if (m) return m[1].toLowerCase(); }
+    const m = u.textContent.match(/@([A-Za-z0-9_]{1,15})/); // 昵称里带 @ 时会认错，只作最后的退路
+    return m ? m[1].toLowerCase() : '';
+  }
   function authorOf(el) {
-    for (let c = el.parentElement; c && c !== document.body; c = c.parentElement) {
-      const u = c.querySelector('[data-testid="User-Name"]');
-      if (u) { const m = u.textContent.match(/@([A-Za-z0-9_]{1,15})/); return m ? m[1].toLowerCase() : ''; }
-      if (c.tagName === 'ARTICLE') break;
+    for (let c = el.closest(POST); c; c = c.parentElement && c.parentElement.closest(POST)) {
+      for (const u of c.querySelectorAll('[data-testid="User-Name"]')) if (u.closest(POST) === c) return handleIn(u);
     }
     return '';
   }
+  const apiAuthor = new Map(); // 正文骨架 → 作者 handle
+  function keepOf(el, text) {
+    if (!S.keepAuthors.size) return false;
+    const a = authorOf(el);
+    if (a && S.keepAuthors.has(a)) return true;
+    const b = apiAuthor.get(skeleton(text));
+    return !!b && S.keepAuthors.has(b);
+  }
+  // 接口数据可能比页面晚到：新认出名单里的人时，把已经翻了或正在翻的再查一遍
+  function recheckKeep() {
+    const els = new Set(document.querySelectorAll('.xbt-pending'));
+    document.querySelectorAll('[data-xbt="tr"]').forEach((o) => { if (o.__xbtFor) els.add(o.__xbtFor); });
+    els.forEach((el) => { if (el.__xbtJob && keepOf(el, el.__xbtSrc || '')) unrender(el); });
+  }
+  // 插件刷新/自动更新后，已打开页面里的旧脚本和插件断开，chrome.* 调用会直接报错。点之前先查，断了就明说。
+  const alive = () => { try { return !!chrome.runtime.id; } catch { return false; } };
+  const staleToast = () => toast('反转X刚更新过，这个页面还连着旧版本。刷新一下页面再点。', 'err', 8000);
   function toggleKeepAuthor(a) {
+    if (!alive()) return staleToast();
     chrome.storage.local.get({ keepAuthors: [] }, (v) => {
       const on = v.keepAuthors.includes(a);
       chrome.storage.local.set({ keepAuthors: on ? v.keepAuthors.filter((h) => h !== a) : [...v.keepAuthors, a] });
@@ -91,9 +118,8 @@
     const u = document.querySelector('[data-testid="primaryColumn"] [data-testid="UserName"]');
     const old = document.querySelector('[data-xbt="author"]');
     if (!u || !S.readOn) { if (old) old.remove(); return; }
-    const m = u.textContent.match(/@([A-Za-z0-9_]{1,15})/);
-    if (!m) return;
-    const a = m[1].toLowerCase();
+    const a = handleIn(u);
+    if (!a) return;
     let c = u.nextElementSibling;
     if (!(c && c.dataset && c.dataset.xbt === 'author')) {
       if (old) old.remove();
@@ -162,17 +188,20 @@
     const out = outFor(el);
     out.className = el.className;
     out.classList.remove('xbt-hide', 'xbt-pending'); // 流式译文会多次 render，此时原文已带隐藏类，不能抄过来
+    // X 把字色（和通知里的三行截断）写在原文节点的行内 style 上，只抄 class 会变成默认黑字，深色模式下看不见（PR #6 #7 报的就是这个）
+    out.setAttribute('style', el.getAttribute('style') || '');
     out.setAttribute('dir', 'auto');
     out.setAttribute('lang', job.to === 'en' ? 'en' : 'zh-CN');
     out.classList.add('xbt-out');
     out.textContent = '';
     if (el.__xbtShowOrig) {
       el.classList.remove('xbt-hide');
+      if (el.__xbtGrp) { out.classList.add('xbt-gone'); return; } // 长文段落：整篇只有一个开关，段落里不放按钮
       out.classList.add('xbt-only-chip');
       out.append(chip('⇄ 译文', '切回译文', () => { el.__xbtShowOrig = false; render(el); }));
       return;
     }
-    out.classList.remove('xbt-only-chip');
+    out.classList.remove('xbt-only-chip', 'xbt-gone');
     const used = new Set();
     for (const part of job.tr.split(/(\[\[L\d+\]\])/)) {
       const m = part.match(/^\[\[L(\d+)\]\]$/);
@@ -184,8 +213,9 @@
       } else if (part) out.append(document.createTextNode(part));
     }
     if (!job.ents || job.links.length === job.ents.length) job.links.forEach((a, i) => { if (!used.has(i)) out.append(' ', cloneLink(a)); });
-    out.append(chip('⇄', '看原文', () => { el.__xbtShowOrig = true; render(el); }));
+    if (!el.__xbtGrp) out.append(chip('⇄', '看原文', () => { el.__xbtShowOrig = true; render(el); }));
     el.classList.add('xbt-hide');
+    if (el.__xbtGrp && !artBtn) articleButton();
   }
 
   // ---------------- 翻译队列（长连接流式） ----------------
@@ -199,6 +229,10 @@
   const MAX_INFLIGHT = 10;
   const MAX_ITEMS = 1;
   const MAX_CHARS = 2500;
+  // 长文一次送翻的上限，按「汉字记 1、其他字符记 1/3」折算：约 8000 个汉字，或约 24000 个英文字符（四千词上下）。
+  // 一般长文都在一次请求以内；超出的按段落顺序切成几次并行送。
+  const ARTICLE_COST = 8000;
+  const costOf = (t) => { const h = (t.match(HAN) || []).length; return h + (t.length - h) / 3; };
 
   function cacheSet(k, v) {
     cache.set(k, v);
@@ -238,7 +272,7 @@
     el.__xbtJob.tr = r.text;
     el.__xbtJob.ents = r.ents;
     render(el);
-    if (r.abusive) block(el, key);
+    if (r.abusive && !el.__xbtGrp) block(el, key); // 长文段落不按辱骂隐藏（会把整篇连同外层帖子一起藏掉）
   }
 
   function onPortMsg(m) {
@@ -285,17 +319,21 @@
       const order = [...waiting].filter(([, w]) => !w.sent);
       order.sort((a, b) => (b[1].prio ? 1 : 0) - (a[1].prio ? 1 : 0));
       for (const [k, w] of order) {
-        if (batch.length && (batch.length >= MAX_ITEMS || chars + w.text.length > MAX_CHARS)) break;
+        const grp = batch.length ? batch[0][1].grp : 0;
+        if (grp) {
+          if (w.grp !== grp) continue; // 长文：同一篇的段落按顺序装进同一个请求
+          if (chars + costOf(w.text) > ARTICLE_COST) break;
+        } else if (batch.length && (batch.length >= MAX_ITEMS || chars + w.text.length > MAX_CHARS)) break;
         w.sent = true;
         batch.push([k, w]);
-        chars += w.text.length;
+        chars += batch[0][1].grp ? costOf(w.text) : w.text.length;
       }
       if (!batch.length) return;
       const req = ++reqSeq;
       reqs.set(req, batch);
       inflight++;
       try {
-        getPort().postMessage({ type: 'batch', req, items: batch.map(([, w], i) => ({ id: i, to: w.to, text: w.text })) });
+        getPort().postMessage({ type: 'batch', req, article: !!batch[0][1].grp, items: batch.map(([k, w], i) => ({ id: i, key: k, to: w.to, text: w.text })) });
       } catch {
         port = null;
         reqs.delete(req);
@@ -314,23 +352,30 @@
     .replace(/[\s\u200b\ufe0f]+/g, '');
   const keyOf = (to, text) => to + '\u0001' + skeleton(text);
 
-  // 接口预取：X 的数据一到就排队翻译（优先级低于眼前的帖子）
+  // 接口预取：X 的数据一到就排队翻译（优先级低于眼前的帖子）。顺带记下每条的作者，给「不翻译」名单用。
+  // 设置读出来之前不收（这时名单还是空的，名单里的人会被白翻一遍），bridge 会先攒着，等 xbt:ready 再补发。
   document.addEventListener('xbt:pre', (e) => {
-    if (!S.readOn) return;
     let list;
     try { list = JSON.parse(e.detail); } catch { return; }
+    let keepHit = false;
     for (const it of list) {
       if (!it.text || it.text.length < 2) continue;
-      if (it.author && S.keepAuthors.has(it.author.toLowerCase())) continue;
+      const a = (it.author || '').toLowerCase();
+      if (a) {
+        const sk = skeleton(it.text);
+        if (sk) { apiAuthor.delete(sk); apiAuthor.set(sk, a); if (apiAuthor.size > 20000) apiAuthor.delete(apiAuthor.keys().next().value); }
+        if (S.keepAuthors.has(a)) { keepHit = true; continue; }
+      }
+      if (!S.readOn) continue;
       const to = directionFor((it.lang || '').toLowerCase(), it.text);
       if (!to) continue;
       const key = keyOf(to, it.text);
       if (cache.has(key) || waiting.has(key)) continue;
       waiting.set(key, { to, text: it.text, els: new Set(), ents: it.ents, prio: false });
     }
+    if (keepHit) recheckKeep();
     scheduleFlush();
   });
-  document.dispatchEvent(new CustomEvent('xbt:ready'));
 
   function process(el) {
     if (!S.readOn || !el.isConnected) return;
@@ -338,7 +383,7 @@
     if (text.length < 2) return;
     if (el.__xbtSrc === text) return;
     el.__xbtSrc = text;
-    if (S.keepAuthors.size && S.keepAuthors.has(authorOf(el))) return unrender(el);
+    if (keepOf(el, text)) return unrender(el);
     if (el.parentElement && el.parentElement.querySelector(':scope > button[data-testid="tweet-text-show-more-link"]')) return; // 长帖等自动展开后再翻
     const to = direction(el, text);
     if (!to) return;
@@ -349,17 +394,73 @@
     let w = waiting.get(key);
     if (!w) { w = { to, text, els: new Set() }; waiting.set(key, w); }
     w.prio = true;
+    if (el.__xbtGrp) w.grp = el.__xbtGrp.id;
     w.els.add(el);
     el.classList.add('xbt-pending');
     scheduleFlush();
   }
 
+  // ---------------- 长文（X Articles）：整篇一起翻，一个开关切整篇 ----------------
+  // 以前每段各自一个请求、各自一个 ⇄（一篇 87 段就是 87 个请求、87 个按钮）。现在标题和正文各段归成一组，
+  // 等段落渲染稳定后按顺序整篇送翻（ARTICLE_COST 以内是一次请求），译文逐段流式填回；右下角一个按钮切整篇原文/译文。
+  // 图片和嵌在文中的帖子（section 块）不算段落，嵌入帖照普通帖子各翻各的。注意 X 的普通链接 <a> 也带 role="link"，只能按 div[role=link] 认卡片。
+  const ART_READ = '[data-testid="twitterArticleReadView"]';
+  const ART_PART = '[data-testid="twitter-article-title"], [data-testid="twitterArticleRichTextView"] [data-block="true"]';
+  const partsOf = (root) => [...root.querySelectorAll(ART_PART)].filter((b) => b.tagName !== 'SECTION' && !b.querySelector('article, div[role="link"], [data-testid="tweetText"]'));
+  let grpSeq = 0;
+  function articleGroups() {
+    document.querySelectorAll(ART_READ).forEach((root) => {
+      if (!S.readOn) return;
+      const parts = partsOf(root);
+      if (!parts.length) return;
+      const sig = parts.length + ':' + parts.reduce((n, p) => n + p.textContent.length, 0);
+      if (root.__xbtDone === sig) return;
+      if (root.__xbtSig !== sig) { // 还在渲染：等它 400ms 不变再动手，免得半篇先送出去
+        root.__xbtSig = sig;
+        clearTimeout(root.__xbtTimer);
+        root.__xbtTimer = setTimeout(articleGroups, 400);
+        return;
+      }
+      root.__xbtDone = sig;
+      const g = root.__xbtGrp || (root.__xbtGrp = { id: ++grpSeq, showOrig: false, root });
+      for (const p of parts) {
+        p.__xbtGrp = g;
+        p.__xbtVisible = true;
+        p.__xbtShowOrig = g.showOrig;
+        process(p);
+      }
+      articleButton();
+    });
+  }
+  let artBtn = null;
+  function articleButton() {
+    const root = document.querySelector(ART_READ);
+    const g = root && root.__xbtGrp;
+    const show = g && S.readOn && partsOf(root).some((p) => p.__xbtJob && p.__xbtJob.tr);
+    if (!show) { if (artBtn) { artBtn.remove(); artBtn = null; } return; }
+    if (!artBtn || !artBtn.isConnected) {
+      artBtn = chip('', '', () => {
+        const gg = artBtn.__g;
+        gg.showOrig = !gg.showOrig;
+        partsOf(gg.root).forEach((p) => { if (p.__xbtGrp === gg) { p.__xbtShowOrig = gg.showOrig; render(p); } });
+        articleButton();
+      });
+      artBtn.dataset.xbt = 'article';
+      artBtn.classList.add('xbt-article');
+      document.body.append(artBtn);
+    }
+    artBtn.__g = g;
+    const col = document.querySelector('[data-testid="primaryColumn"]');
+    const r = col ? col.getBoundingClientRect() : null;
+    artBtn.style.left = r && r.width ? `${Math.round(r.right - 16)}px` : '';
+    const label = g.showOrig ? '⇄ 整篇看译文' : '⇄ 整篇看原文';
+    if (artBtn.textContent !== label) artBtn.textContent = label;
+    artBtn.title = g.showOrig ? '整篇切回译文' : '整篇切回原文';
+  }
+
   // ---------------- 找要翻的东西 ----------------
-  const SEL = [
-    '[data-testid="tweetText"]',
-    '[data-testid="twitter-article-title"]',
-    '[data-testid="twitterArticleRichTextView"] [data-block="true"]',
-  ].join(',');
+  const SEL = '[data-testid="tweetText"]'; // 长文的标题和段落不走这里，归 articleGroups 整篇处理
+  const ALL = SEL + ',' + ART_PART;
 
   const seen = new WeakSet();
   const io = new IntersectionObserver((entries) => {
@@ -397,6 +498,8 @@
 
   function scan() {
     document.querySelectorAll(SEL).forEach(register);
+    articleGroups();
+    articleButton();
     articleCardLeaves();
     keepChips();
     profileEntry();
@@ -413,7 +516,7 @@
     for (const m of muts) {
       const t = m.target.nodeType === 1 ? m.target : m.target.parentElement;
       if (!t || t.closest('[data-xbt]')) continue;
-      const host = t.closest(SEL);
+      const host = t.closest(ALL);
       if (host && host.__xbtVisible) dirty.add(host); // 正文变了（比如长帖展开）→ 重翻
     }
     if (!scanTimer) scanTimer = setTimeout(() => {
@@ -526,8 +629,7 @@
   // 回复框的发送按钮写着 Reply/回复；发帖、引用、串推是 Post/Post all
   const isReplyBtn = (b) => /^(reply|回复|回覆)$/i.test(b.textContent.trim());
 
-  // 发帖框里的「保持原文」开关：开着就按原文发，不翻译。回复框不放，照常翻。
-  const KEEP_SVG = '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path class="b" d="M5 4.5h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-7.5L7 21v-3.5H5a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><text x="12" y="14.6" text-anchor="middle" font-size="9.5" font-weight="700" fill="currentColor" font-family="PingFang SC,Microsoft YaHei,sans-serif">文</text></svg>';
+  // 发帖/引用框里 Post 左边的胶囊：写明点 Post 会发出什么，点一下在「译成英文发」和「中文原样发」之间切换。回复框不放，照常翻。
   function keepChips() {
     document.querySelectorAll(SEND_SEL).forEach((btn) => {
       const comp = composerOf(btn);
@@ -541,17 +643,21 @@
         c.className = 'xbt-keep';
         c.setAttribute('role', 'button');
         c.tabIndex = 0;
-        c.innerHTML = KEEP_SVG;
+        c.innerHTML = '<span class="xbt-st">文</span><span class="xbt-lb"></span>';
         c.addEventListener('mousedown', (e) => e.preventDefault()); // 不抢输入框焦点
-        const flip = (e) => { e.preventDefault(); e.stopPropagation(); chrome.storage.local.set({ keepOrig: !S.keepOrig }); };
+        const flip = (e) => { e.preventDefault(); e.stopPropagation(); if (!alive()) return staleToast(); chrome.storage.local.set({ keepOrig: !S.keepOrig }); };
         c.addEventListener('click', flip, true);
         c.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') flip(e); });
-        const list = comp.querySelector('[data-testid="toolBar"] [data-testid="ScrollSnap-List"]');
-        if (list) list.append(c); else btn.before(c);
       }
+      // 放在 Post 按钮外层的左边（同一行里还有 X 的字数圈和「+」）；X 重排后挪回来
+      const wrap = btn.parentElement, row = wrap && wrap.parentElement;
+      const rs = row && comp.contains(row) && wrap.children.length === 1 && getComputedStyle(row);
+      const anchor = rs && rs.display.includes('flex') && rs.flexDirection === 'row' ? wrap : btn;
+      if (c.nextElementSibling !== anchor) anchor.before(c);
       if (c.classList.contains('xbt-on') !== S.keepOrig || !c.title) {
         c.classList.toggle('xbt-on', S.keepOrig);
-        c.title = S.keepOrig ? '保持原文：开着，这条按中文原样发出（点一下关掉）' : '保持原文：点一下，这条按中文原样发出，不翻译';
+        c.querySelector('.xbt-lb').textContent = S.keepOrig ? '中文原样发' : '译成英文发';
+        c.title = S.keepOrig ? '点 Post 会按你写的中文原样发 · 点这里改成先翻成英文' : '点 Post 会先翻成英文再发 · 点这里改成按中文原样发';
         c.setAttribute('aria-pressed', String(S.keepOrig));
       }
     });
@@ -570,6 +676,7 @@
     if (!eds.length) return;
     e.preventDefault();
     e.stopImmediatePropagation();
+    if (!alive()) return staleToast(); // 宁可拦下不发，也不让中文原样发出去
     if (!busy.has(comp)) translateAndSend(comp, eds);
   }
 
@@ -606,11 +713,13 @@
   function applyReadMode() {
     document.documentElement.classList.toggle('xbt-off', !S.readOn);
     document.documentElement.classList.toggle('xbt-noblock', !S.blockOn);
-    if (S.readOn) document.querySelectorAll(SEL).forEach((el) => { if (el.__xbtVisible) { el.__xbtSrc = null; process(el); } });
+    if (S.readOn) document.querySelectorAll(ALL).forEach((el) => { if (el.__xbtVisible) { el.__xbtSrc = null; process(el); } });
+    articleButton();
   }
 
   chrome.storage.local.get({ readOn: true, replyOn: true, blockOn: true, keepOrig: false, replyLang: 'follow', keepAuthors: [] }, (v) => {
     Object.assign(S, v, { keepAuthors: new Set(v.keepAuthors.map((a) => a.toLowerCase())) });
+    document.dispatchEvent(new CustomEvent('xbt:ready')); // 名单读到了，再让 bridge 把攒着的接口数据交过来
     applyReadMode();
     scan();
     mo.observe(document.body, { childList: true, subtree: true, characterData: true });
@@ -627,6 +736,7 @@
   window.addEventListener('keydown', (e) => {
     if (e.altKey && !e.metaKey && !e.ctrlKey && e.code === 'KeyT') {
       e.preventDefault();
+      if (!alive()) return staleToast();
       chrome.storage.local.set({ readOn: !S.readOn });
       toast(S.readOn ? '阅读翻译：关' : '阅读翻译：开', 'ok', 1500);
     }

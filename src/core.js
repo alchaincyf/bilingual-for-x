@@ -102,19 +102,21 @@ function makeParser(onItem, onPartial, done) {
 // 或者把输入的头抄成输出格式（20 条难题实测：格式错 17/60 → 0/60，语言错 37/60 → 8/60）。
 // 提醒里不能把 BLOCK 写成和 OK 并列的选项，否则误判辱骂暴涨（实测 4 条正常帖 16/16 被判 BLOCK），要写成默认 OK。
 const LANG = { en: 'English', zh: 'Simplified Chinese' };
-const userMsg = (items) => items.map((it) => `@@${it.id} into ${it.to === 'en' ? 'English (from Chinese)' : LANG.zh}\n${it.text}`).join('\n') +
+// article：这一批是同一篇 X 长文的标题和连续段落，要当一篇文章译，术语和语气前后一致；长文不判辱骂。
+const ARTICLE_NOTE = 'These posts are the title and consecutive paragraphs of one X Article, in order. Translate them as one coherent piece: keep terms, names and tone consistent from part to part, and let each part read naturally after the previous one. Still give every part its own header, and mark every part OK.\n\n';
+const userMsg = (items, article) => (article ? ARTICLE_NOTE : '') + items.map((it) => `@@${it.id} into ${it.to === 'en' ? 'English (from Chinese)' : LANG.zh}\n${it.text}`).join('\n') +
   '\n\n(' + items.map((it) => `Header first: "@@${it.id} OK" unless the post is a personal attack. Then post ${it.id} in ${LANG[it.to]}.`).join(' ') + ')';
 
 // Claude 流式翻译。firstTokenMs 内没出第一个字就中止重来（对付偶发的十几秒排队）；快速模式失败退回标准速度。
-export async function streamBatch(client, spec, items, onItem, { firstTokenMs = 3500, onPartial } = {}) {
-  const user = userMsg(items);
+export async function streamBatch(client, spec, items, onItem, { firstTokenMs = 3500, onPartial, article } = {}) {
+  const user = userMsg(items, article);
   const done = new Set();
   const attempt = async (params, limitMs) => {
     let got = false;
     const parser = makeParser(onItem, onPartial, done);
     const stream = client.messages.stream({
       ...params,
-      max_tokens: 8000,
+      max_tokens: article ? 32000 : 8000, // 整篇长文一次译完，输出可能上万 token
       output_config: { effort: 'low' },
       system: [{ type: 'text', text: READ_SYSTEM, cache_control: { type: 'ephemeral' } }],
       messages: [{ role: 'user', content: user }],
@@ -202,8 +204,8 @@ async function withFastFallback(cfg, run, firstMs) {
   }
 }
 
-export async function oaiStreamBatch(cfg, items, onItem, { firstTokenMs = 8000, onPartial } = {}) {
-  const user = userMsg(items);
+export async function oaiStreamBatch(cfg, items, onItem, { firstTokenMs = 8000, onPartial, article } = {}) {
+  const user = userMsg(items, article);
   const done = new Set();
   await withFastFallback(cfg, async (extra, limitMs) => {
     if (done.size === items.length) return;

@@ -11,10 +11,12 @@
 想读英文 AI 圈、也想用英文发言，但每条都要复制去翻译，太累了。这个 Chrome 扩展把这一步拿掉：
 
 - **读**：时间线、评论区、长文里的英文帖自动显示成中文，中文帖显示成英文。每条旁边有个 ⇄，点一下看原文，再点回到译文。
+- **长文整篇翻**：X 的 Article 长文按整篇送翻（一般一次请求就译完，前后术语一致），右下角一个按钮切换整篇原文和译文。
+- **译过就不再译**：译文存在你自己浏览器里，刷新页面、重启浏览器再看到同一条帖子，直接用上次的译文，不再调用模型。
 - **写**：在回复框、发帖框、引用框里直接写中文，点发送时自动翻成地道的英文再发出。
 - **回复跟随对方**：回复一条中文帖或中文评论时，直接按你写的中文发，不翻译；对方是英文才翻。也可以设成一律翻成英文。
-- **保持原文**：发帖框里写了中文，工具栏最右边会出现一个「文」字气泡图标，点亮它就按中文原样发出。
-- **这些人不翻译**：在某人的主页点「这个账号的帖子都看原文」，以后这个账号的帖子都不翻译；设置页里也能增删。
+- **中文原样发**：发帖、引用时写了中文，Post 左边会出现一个胶囊，写着点 Post 会发出什么；点一下在「译成英文发」和「中文原样发」之间切换。
+- **这些人不翻译**：在某人的主页点「这个账号的帖子都看原文」，以后这个账号的帖子都不翻译，时间线、通知、引用卡片、长文里都算；设置页里也能增删。
 - **屏蔽谩骂**：人身攻击、辱骂类的帖子直接隐藏。
 
 翻译模型可以自己选：Claude、GPT、Gemini、DeepSeek，或者任何 OpenAI 兼容接口（OpenRouter、硅基流动、阿里云百炼、本机 Ollama……）。用你自己的 API key，没填 key 时先用 Google 翻译顶上。
@@ -62,10 +64,12 @@ MIT。本插件与 X Corp. 没有关联。
 **Flip for X** is a Chrome extension for reading and writing on X across Chinese and English. The name says what it does: every post flips language, Chinese to English and English to Chinese.
 
 - **Read**: English posts show up in Chinese and Chinese posts in English, in the timeline, replies and articles. Click ⇄ to see the original.
+- **Whole articles**: X Articles are translated as one piece, usually in a single request; one button flips the whole article between original and translation.
+- **Translate once**: translations are kept in your browser, so a post you have seen before is not sent to the model again after a reload.
 - **Write**: type Chinese in any reply, post or quote box; it is translated into natural English when you press send.
 - **Reply in their language**: replying to a Chinese post or comment sends your Chinese as is; only English targets get translated. Can be switched to always-English.
-- **Keep original**: once you type Chinese in the post composer, a small icon appears in its toolbar; turn it on to post your Chinese as is.
-- **Skip some accounts**: on a profile page, choose to keep that account untranslated; manage the list in settings.
+- **Keep original**: when you write Chinese in a post or quote, a pill next to Post says what will be sent; click it to switch between translating to English and posting your Chinese as is.
+- **Skip some accounts**: on a profile page, choose to keep that account untranslated, in the timeline, notifications, quotes and articles alike; manage the list in settings.
 - **Hide abuse**: insulting and harassing posts are hidden.
 
 Bring your own model: Claude, GPT, Gemini, DeepSeek or any OpenAI-compatible endpoint, with your own API key. Without a key it falls back to Google Translate.
