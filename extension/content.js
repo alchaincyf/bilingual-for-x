@@ -372,7 +372,7 @@
         if (sk) { apiAuthor.delete(sk); apiAuthor.set(sk, a); if (apiAuthor.size > 20000) apiAuthor.delete(apiAuthor.keys().next().value); }
         if (S.keepAuthors.has(a)) { keepHit = true; continue; }
       }
-      if (!S.readOn) continue;
+      if (!S.readOn || it.authorOnly) continue;
       const to = gated(directionFor((it.lang || '').toLowerCase(), it.text));
       if (!to) continue;
       const key = keyOf(to, it.text);

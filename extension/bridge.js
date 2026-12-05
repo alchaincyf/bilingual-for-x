@@ -32,10 +32,11 @@
 
   // ---------- 接口预取：X 的帖子数据一到就交给插件翻译，不等页面渲染 ----------
   const unesc = (t) => t.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
-  function tokenize(tw) {
+  // short：长帖也按截短版（legacy.full_text）切一份。通知卡片里显示的就是截短版，只拿全文对不上号，「不翻译」名单会认不出作者。
+  function tokenize(tw, short) {
     const lg = tw.legacy;
     if (!lg) return null;
-    const nt = tw.note_tweet && tw.note_tweet.note_tweet_results && tw.note_tweet.note_tweet_results.result;
+    const nt = !short && tw.note_tweet && tw.note_tweet.note_tweet_results && tw.note_tweet.note_tweet_results.result;
     let full, es, range;
     if (nt && nt.text) { full = nt.text; es = nt.entity_set || {}; range = null; }
     else { full = lg.full_text || ''; es = lg.entities || {}; range = lg.display_text_range; }
@@ -59,7 +60,11 @@
   }
   function collect(o, acc, depth) {
     if (!o || typeof o !== 'object' || depth > 80) return;
-    if (o.__typename === 'Tweet' && o.legacy && o.rest_id) { const t = tokenize(o); if (t) acc.push(t); }
+    if (o.__typename === 'Tweet' && o.legacy && o.rest_id) {
+      const t = tokenize(o);
+      if (t) acc.push(t);
+      if (t && o.note_tweet) { const s = tokenize(o, true); if (s && s.text !== t.text) acc.push({ ...s, authorOnly: true }); } // 只用来认作者，不送翻
+    }
     for (const k in o) collect(o[k], acc, depth + 1);
   }
   // 插件的内容脚本比这里晚启动：先缓存，等它说 ready 再补发
