@@ -155,7 +155,7 @@ async function oaiCall(cfg, system, user, { stream, signal, onText, extra }) {
   const r = await fetch(cfg.base.replace(/\/+$/, '') + '/chat/completions', {
     method: 'POST',
     signal,
-    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${cfg.apiKey}` },
+    headers: { 'Content-Type': 'application/json', ...(cfg.apiKey ? { Authorization: `Bearer ${cfg.apiKey}` } : {}) },
     body: JSON.stringify({
       model: cfg.model,
       stream,

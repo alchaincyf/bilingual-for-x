@@ -3,7 +3,7 @@
   if (window.__xbtLoaded) return;
   window.__xbtLoaded = true;
 
-  const S = { readOn: true, replyOn: true, blockOn: true, keepOrig: false, replyLang: 'follow', keepAuthors: new Set() };
+  const S = { readOn: true, readZhEn: true, readEnZh: true, replyOn: true, blockOn: true, keepOrig: false, replyLang: 'follow', keepAuthors: new Set() };
 
   // ---------------- 语言判断 ----------------
   const HAN = /[㐀-鿿豈-﫿]/g;
@@ -32,8 +32,14 @@
     if (c.w >= 2) return 'zh';
     return null;
   }
+  // 方向开关过滤：to='en' 是中文→英文，to='zh' 是英文→中文；关掉的方向返回 null（不翻译）
+  function gated(to) {
+    if (to === 'en' && !S.readZhEn) return null;
+    if (to === 'zh' && !S.readEnZh) return null;
+    return to;
+  }
   function direction(el, text) {
-    return directionFor((el.getAttribute('lang') || '').toLowerCase(), text);
+    return gated(directionFor((el.getAttribute('lang') || '').toLowerCase(), text));
   }
   function directionFor(lang, text) {
     if (lang.startsWith('ja') || lang.startsWith('ko')) return null;
@@ -367,7 +373,7 @@
         if (S.keepAuthors.has(a)) { keepHit = true; continue; }
       }
       if (!S.readOn) continue;
-      const to = directionFor((it.lang || '').toLowerCase(), it.text);
+      const to = gated(directionFor((it.lang || '').toLowerCase(), it.text));
       if (!to) continue;
       const key = keyOf(to, it.text);
       if (cache.has(key) || waiting.has(key)) continue;
@@ -572,7 +578,8 @@
   function replyingToChinese(comp) {
     const tt = replyTarget(comp);
     if (!tt) return false;
-    return direction(tt, extract(tt).text) === 'en';
+    // 这里判断的是对方原文的语言，不受阅读方向开关影响，所以用未过滤的 directionFor
+    return directionFor((tt.getAttribute('lang') || '').toLowerCase(), extract(tt).text) === 'en';
   }
 
   function setEditorText(ed, text) {
@@ -713,11 +720,15 @@
   function applyReadMode() {
     document.documentElement.classList.toggle('xbt-off', !S.readOn);
     document.documentElement.classList.toggle('xbt-noblock', !S.blockOn);
+    // 某方向刚被关掉：已经译成该方向的帖子恢复原文
+    document.querySelectorAll(ALL).forEach((el) => {
+      if (el.__xbtJob && ((el.__xbtJob.to === 'en' && !S.readZhEn) || (el.__xbtJob.to === 'zh' && !S.readEnZh))) unrender(el);
+    });
     if (S.readOn) document.querySelectorAll(ALL).forEach((el) => { if (el.__xbtVisible) { el.__xbtSrc = null; process(el); } });
     articleButton();
   }
 
-  chrome.storage.local.get({ readOn: true, replyOn: true, blockOn: true, keepOrig: false, replyLang: 'follow', keepAuthors: [] }, (v) => {
+  chrome.storage.local.get({ readOn: true, readZhEn: true, readEnZh: true, replyOn: true, blockOn: true, keepOrig: false, replyLang: 'follow', keepAuthors: [] }, (v) => {
     Object.assign(S, v, { keepAuthors: new Set(v.keepAuthors.map((a) => a.toLowerCase())) });
     document.dispatchEvent(new CustomEvent('xbt:ready')); // 名单读到了，再让 bridge 把攒着的接口数据交过来
     applyReadMode();
@@ -725,9 +736,9 @@
     mo.observe(document.body, { childList: true, subtree: true, characterData: true });
   });
   chrome.storage.onChanged.addListener((ch) => {
-    for (const k of ['readOn', 'replyOn', 'blockOn', 'keepOrig', 'replyLang']) if (ch[k]) S[k] = ch[k].newValue;
+    for (const k of ['readOn', 'readZhEn', 'readEnZh', 'replyOn', 'blockOn', 'keepOrig', 'replyLang']) if (ch[k]) S[k] = ch[k].newValue;
     if (ch.keepAuthors) S.keepAuthors = new Set((ch.keepAuthors.newValue || []).map((a) => a.toLowerCase()));
-    if (ch.readOn || ch.blockOn || ch.keepAuthors) applyReadMode();
+    if (ch.readOn || ch.readZhEn || ch.readEnZh || ch.blockOn || ch.keepAuthors) applyReadMode();
     if (ch.keepOrig || ch.replyOn) keepChips();
     if (ch.keepAuthors || ch.readOn) profileEntry();
   });

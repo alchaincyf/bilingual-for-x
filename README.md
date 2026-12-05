@@ -19,7 +19,7 @@
 - **这些人不翻译**：在某人的主页点「这个账号的帖子都看原文」，以后这个账号的帖子都不翻译，时间线、通知、引用卡片、长文里都算；设置页里也能增删。
 - **屏蔽谩骂**：人身攻击、辱骂类的帖子直接隐藏。
 
-翻译模型可以自己选：Claude、GPT、Gemini、DeepSeek，或者任何 OpenAI 兼容接口（OpenRouter、硅基流动、阿里云百炼、本机 Ollama……）。用你自己的 API key，没填 key 时先用 Google 翻译顶上。
+翻译模型可以自己选：Claude、GPT、Gemini、DeepSeek，或者任意多个 OpenAI 兼容接口（OpenRouter、硅基流动、阿里云百炼、本机 Ollama……）。在设置里把它们排成一条服务链：排在前面的出错时，后面的自动顶替，整条链都不可用时用 Google 翻译顶上。用你自己的 API key，没配好的服务自动跳过。只想看一个方向的翻译，可以在设置页「更多」里关掉另一个方向。
 
 ## 安装
 
@@ -72,6 +72,6 @@ MIT。本插件与 X Corp. 没有关联。
 - **Skip some accounts**: on a profile page, choose to keep that account untranslated, in the timeline, notifications, quotes and articles alike; manage the list in settings.
 - **Hide abuse**: insulting and harassing posts are hidden.
 
-Bring your own model: Claude, GPT, Gemini, DeepSeek or any OpenAI-compatible endpoint, with your own API key. Without a key it falls back to Google Translate.
+Bring your own model: Claude, GPT, Gemini, DeepSeek or any number of OpenAI-compatible endpoints, with your own API keys. Put them in order in settings: when one fails, the next takes over, and Google Translate is the last resort. Either reading direction can be switched off under "More".
 
 Install from source: open `chrome://extensions`, enable Developer mode, "Load unpacked" and pick the `extension` folder. Privacy: see [PRIVACY.md](PRIVACY.md). MIT licensed. Not affiliated with X Corp.

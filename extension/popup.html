@@ -71,6 +71,23 @@
   #status { font-size:12px; color:var(--muted); min-width:0; overflow-wrap:anywhere; }
   #status b { background:var(--yel); color:var(--ink); border-radius:5px; padding:0 5px; margin-right:5px; }
   #status b.err { background:#F6D9D2; color:#A1301A; }
+  .more summary { font-size:12px; color:var(--muted); cursor:pointer; padding:2px 4px 8px; list-style:none; }
+  .more summary::before { content:"▸ "; } .more[open] summary::before { content:"▾ "; }
+  .more summary::-webkit-details-marker { display:none; }
+  .chain-row { display:flex; align-items:center; gap:6px; padding:8px 0; border-bottom:1px solid var(--line); }
+  .chain-row:last-child { border-bottom:0; }
+  .chain-row .nm { flex:1; min-width:0; font-weight:600; font-size:13px; }
+  .chain-row .nm small { display:block; font-weight:400; color:var(--muted); font-size:11px; }
+  .chain-row .st { font-size:11px; color:var(--muted); flex:none; }
+  .chain-row .st.ok { color:#2E7D32; }
+  .mv { border:1px solid #E4DFD4; background:#fff; border-radius:8px; width:26px; height:26px; cursor:pointer; flex:none; line-height:1; }
+  .mv:disabled { opacity:.35; cursor:default; }
+  .cust { border-bottom:1px solid var(--line); padding:6px 0 10px; }
+  .cust:last-of-type { border-bottom:0; }
+  .cust .hd { display:flex; justify-content:space-between; align-items:center; padding:4px 0; }
+  .cust .hd b { font-size:13px; }
+  .del { border:0; background:none; color:#A1301A; cursor:pointer; font-size:12px; }
+  .wide { width:100%; border:0; background:var(--ink); color:#fff; font-weight:600; border-radius:999px; padding:8px 0; cursor:pointer; margin:10px 0 4px; }
 </style>
 </head>
 <body>
@@ -98,6 +115,13 @@
       <div class="row" style="border:0;padding-bottom:6px"><span class="t">这些人的帖子不翻译<small>在某人主页点「这个账号的帖子都看原文」也会加进来</small></span></div>
       <div class="stk" id="authors"><input class="add" id="addAuthor" placeholder="＋ @handle 回车" aria-label="添加 @handle"></div>
     </div>
+    <details class="more">
+      <summary>更多</summary>
+      <div class="card">
+        <label class="row"><span class="t">中文帖 → 英文<small>关掉后中文帖直接看原文</small></span><input type="checkbox" class="sw" id="readZhEn"></label>
+        <label class="row"><span class="t">英文帖 → 中文<small>关掉后英文及其他语言帖直接看原文</small></span><input type="checkbox" class="sw" id="readEnZh"></label>
+      </div>
+    </details>
   </section>
 
   <section id="tab-model" hidden>
@@ -133,25 +157,21 @@
       <div class="fld"><label>API key</label><input type="password" data-key="deepseekKey" placeholder="sk-…" autocomplete="off"></div>
     </div>
     <div class="card" data-p="custom" hidden>
-      <div class="fld"><label>接口地址</label><input data-key="customBase" list="b-custom" placeholder="https://…/v1"></div>
-      <div class="fld"><label>模型</label><input data-key="customModel" placeholder="比如 qwen-plus"></div>
-      <div class="fld"><label>API key</label><input type="password" data-key="customKey" placeholder="sk-…" autocomplete="off"></div>
+      <div id="customList"></div>
+      <button class="wide" id="addCustom" type="button">＋ 添加自定义供应商</button>
+      <div class="hint" style="padding:0 0 8px">每个供应商填名称、接口地址、模型、key（本机 Ollama 可不填 key）。加好后在下面「翻译服务顺序」里排序。</div>
     </div>
-    <div class="hint" id="provHint">模型出错或没配好时，自动用 Google 翻译顶上</div>
+    <div class="card">
+      <div class="row" style="border:0;padding-bottom:2px"><span class="t">翻译服务顺序<small>从上到下依次调用，排在前面的失效后，后面的自动顶替，最后退 Google 翻译 · 只显示已配好的服务</small></span></div>
+      <div id="chain"></div>
+    </div>
+    <div class="hint" id="provHint">点服务名或上面的卡片是改它的配置；顺序在「翻译服务顺序」里用 ↑ ↓ 调整。没配好的服务不会出现在顺序里，配好后自动进来。</div>
     <div class="act"><span id="status"></span><button id="test">测试连接</button></div>
   </section>
 </div>
 <datalist id="m-openai"><option value="gpt-6.2-sol"><option value="gpt-6.2-astra"><option value="gpt-5.6-luna"></datalist>
 <datalist id="m-gemini"><option value="gemini-3.8-flash"><option value="gemini-4-neon"><option value="gemini-4-carbon"></datalist>
 <datalist id="m-deepseek"><option value="deepseek-flash"><option value="deepseek-v4-pro"></datalist>
-<datalist id="b-custom">
-  <option value="https://openrouter.ai/api/v1">OpenRouter</option>
-  <option value="https://api.siliconflow.cn/v1">硅基流动</option>
-  <option value="https://dashscope.aliyuncs.com/compatible-mode/v1">阿里云百炼</option>
-  <option value="https://ark.cn-beijing.volces.com/api/v3">火山方舟</option>
-  <option value="https://api.moonshot.cn/v1">Kimi</option>
-  <option value="http://localhost:11434/v1">本机 Ollama</option>
-</datalist>
 <script src="popup.js"></script>
 </body>
 </html>
